@@ -1,0 +1,10 @@
+{
+    "manifest_version": 2,
+    "name": "Youtube Sentiment Analysis",
+    "version": "1.0",
+    "description": "Send random text to API and recieve sentiment response.",
+    "actions":{
+        "default_popup": "popup.html"
+    },
+    "permissions": ["scripting"]
+}
