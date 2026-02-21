@@ -3,7 +3,7 @@
 document.addEventListener("DOMContentLoaded", async () => {
   const outputDiv = document.getElementById("output");
   const API_KEY = 'AIzaSyB6mJOc8S1U28H6jh2gGUb-1oRF39Y8k0E';  // Replace with your actual YouTube Data API key
-  const API_URL = 'https://localhost:5000/predict'; // Replace with your actual backend API URL
+  const API_URL = 'http://localhost:5000'; // Replace with your actual backend API URL
 
   // Get the current tab's URL
   chrome.tabs.query({ active: true, currentWindow: true }, async (tabs) => {
