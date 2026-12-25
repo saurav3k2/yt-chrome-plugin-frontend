@@ -74,6 +74,12 @@
 </head>
 <body>
   <h1>YouTube Comment Analyzer</h1>
+  <form id="analyze">
+    <label for="api-key">YouTube Data API key</label>
+    <input id="api-key" type="password" required autocomplete="off">
+    <button type="submit">Analyze</button>
+    <p>Used for this request only. Comment text and timestamps go to localhost:5000.</p>
+  </form>
   <div id="output" class="section"></div>
   <script src="popup.js"></script>
 </body>

@@ -2,11 +2,28 @@
 
 document.addEventListener("DOMContentLoaded", async () => {
   const outputDiv = document.getElementById("output");
-  const API_KEY = 'AIzaSyB6mJOc8S1U28H6jh2gGUb-1oRF39Y8k0E';  // Replace with your actual YouTube Data API key
   const API_URL = 'http://localhost:5000'; // Replace with your actual backend API URL
 
-  // Get the current tab's URL
-  chrome.tabs.query({ active: true, currentWindow: true }, async (tabs) => {
+  const form = document.getElementById("analyze");
+  const input = document.getElementById("api-key");
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const key = input.value.trim();
+    if (!key) return;
+    input.value = "";
+    const button = form.querySelector("button");
+    button.disabled = true;
+    try {
+      await analyze(key);
+    } catch {
+      outputDiv.textContent = "Check the video, API key, comment permissions and connection.";
+    } finally {
+      button.disabled = false;
+    }
+  });
+
+  async function analyze(key) {
+    const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
     const url = tabs[0].url;
     const youtubeRegex = /^https:\/\/(?:www\.)?youtube\.com\/watch\?v=([\w-]{11})/;
     const match = url.match(youtubeRegex);
@@ -15,7 +32,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       const videoId = match[1];
       outputDiv.innerHTML = `<div class="section-title">YouTube Video ID</div><p>${videoId}</p><p>Fetching comments...</p>`;
 
-      const comments = await fetchComments(videoId);
+      const comments = await fetchComments(videoId, key);
       if (comments.length === 0) {
         outputDiv.innerHTML += "<p>No comments found for this video.</p>";
         return;
@@ -39,7 +56,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
         // Compute metrics
         const totalComments = comments.length;
-        const uniqueCommenters = new Set(comments.map(comment => comment.authorId)).size;
+        const uniqueCommenters = new Set(comments.map(comment => comment.authorId).filter(Boolean)).size;
         const totalWords = comments.reduce((sum, comment) => sum + comment.text.split(/\s+/).filter(word => word.length > 0).length, 0);
         const avgWordLength = (totalWords / totalComments).toFixed(2);
         const avgSentimentScore = (totalSentimentScore / totalComments).toFixed(2);
@@ -103,45 +120,47 @@ document.addEventListener("DOMContentLoaded", async () => {
         // Fetch and display the word cloud inside the wordcloud-container div
         await fetchAndDisplayWordCloud(comments.map(comment => comment.text));
 
-        // Add the top comments section
-        outputDiv.innerHTML += `
-          <div class="section">
-            <div class="section-title">Top 25 Comments with Sentiments</div>
-            <ul class="comment-list">
-              ${predictions.slice(0, 25).map((item, index) => `
-                <li class="comment-item">
-                  <span>${index + 1}. ${item.comment}</span><br>
-                  <span class="comment-sentiment">Sentiment: ${item.sentiment}</span>
-                </li>`).join('')}
-            </ul>
-          </div>`;
+        const heading = document.createElement("h2");
+        heading.textContent = "First 25 comments";
+        const list = document.createElement("ol");
+        list.className = "comment-list";
+        for (const item of predictions.slice(0, 25)) {
+          const entry = document.createElement("li");
+          entry.className = "comment-item";
+          entry.textContent = item.comment + " · Sentiment: " + item.sentiment;
+          list.appendChild(entry);
+        }
+        outputDiv.append(heading, list);
       }
     } else {
       outputDiv.innerHTML = "<p>This is not a valid YouTube URL.</p>";
     }
-  });
+  }
 
-  async function fetchComments(videoId) {
+  async function fetchComments(videoId, key) {
     let comments = [];
     let pageToken = "";
-    try {
-      while (comments.length < 500) {
-        const response = await fetch(`https://www.googleapis.com/youtube/v3/commentThreads?part=snippet&videoId=${videoId}&maxResults=100&pageToken=${pageToken}&key=${API_KEY}`);
-        const data = await response.json();
-        if (data.items) {
-          data.items.forEach(item => {
-            const commentText = item.snippet.topLevelComment.snippet.textOriginal;
-            const timestamp = item.snippet.topLevelComment.snippet.publishedAt;
-            const authorId = item.snippet.topLevelComment.snippet.authorChannelId?.value || 'Unknown';
-            comments.push({ text: commentText, timestamp: timestamp, authorId: authorId });
+    while (comments.length < 500) {
+      const params = new URLSearchParams({
+        part: "snippet", videoId, maxResults: "100", key,
+      });
+      if (pageToken) params.set("pageToken", pageToken);
+      const response = await fetch("https://www.googleapis.com/youtube/v3/commentThreads?" + params);
+      if (!response.ok) throw new Error("YouTube request failed");
+      const data = await response.json();
+      for (const item of data.items || []) {
+        const comment = item.snippet.topLevelComment.snippet;
+        if (comment.textOriginal?.trim()) {
+          comments.push({
+            text: comment.textOriginal,
+            timestamp: comment.publishedAt,
+            authorId: comment.authorChannelId?.value,
           });
         }
-        pageToken = data.nextPageToken;
-        if (!pageToken) break;
+        if (comments.length === 500) break;
       }
-    } catch (error) {
-      console.error("Error fetching comments:", error);
-      outputDiv.innerHTML += "<p>Error fetching comments.</p>";
+      pageToken = data.nextPageToken;
+      if (!pageToken) break;
     }
     return comments;
   }
@@ -151,7 +170,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       const response = await fetch(`${API_URL}/predict_with_timestamps`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ comments })
+        body: JSON.stringify({ comments: comments.map(({ text, timestamp }) => ({ text, timestamp })) })
       });
       const result = await response.json();
       if (response.ok) {
